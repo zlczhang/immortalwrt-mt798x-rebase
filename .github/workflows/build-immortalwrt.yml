@@ -31,41 +31,8 @@ jobs:
       - name: Update and install feeds
         working-directory: openwrt
         run: |
-          # 添加 kenzok8/small 源（提供 honk、luci-app-honk 等包定义）
-          echo "src-git small https://github.com/kenzok8/small" >> feeds.conf.default
-          # 添加 kenzok8/openwrt-packages 源（提供 v2ray-geoip、v2ray-geosite 等）
-          echo "src-git kenzo https://github.com/kenzok8/openwrt-packages" >> feeds.conf.default
-
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-      - name: Prepare files/ customization
-        working-directory: openwrt
-        run: |
-          mkdir -p files/etc/uci-defaults
-          mkdir -p files/etc/apk/keys
-          mkdir -p files/etc/apk/repositories.d
-
-          # 1. 默认 IP 与 root 密码
-          cat > files/etc/uci-defaults/99-default-settings <<'UCI_EOF'
-          #!/bin/sh
-          uci set network.lan.ipaddr='192.168.31.1'
-          uci commit network
-          echo -ne "12345678\n12345678" > /tmp/root.pw
-          passwd root < /tmp/root.pw
-          rm -f /tmp/root.pw
-          exit 0
-          UCI_EOF
-          chmod +x files/etc/uci-defaults/99-default-settings
-
-          # 2. 写入 daeuniverse 签名公钥
-          wget -O files/etc/apk/keys/daeuniverse.pem \
-            https://openwrt.daeuniverse.org/public-key.pem
-
-          # 3. 写入 daeuniverse 25.12 软件源列表
-          cat > files/etc/apk/repositories.d/daeuniverse.list <<'APK_EOF'
-          @daeuniverse https://openwrt.daeuniverse.org/25.12/packages/aarch64_cortex-a53/packages.adb
-          APK_EOF
 
       - name: Prepare .config
         working-directory: openwrt
@@ -86,6 +53,11 @@ jobs:
           CONFIG_TARGET_mediatek_filogic=y
           CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-mtkuboot=y
 
+          # 开启内核 BTF 支持（honk / dae 核心必需）
+          CONFIG_KERNEL_DEBUG_INFO=y
+          CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+
           # honk 所需内核与网络队列依赖
           CONFIG_PACKAGE_kmod-nfnetlink-queue=y
           CONFIG_PACKAGE_kmod-nft-queue=y
@@ -101,20 +73,6 @@ jobs:
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_PACKAGE_luci-app-argon-config=y
           CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y
-
-          # honk 与 daeuniverse 界面包
-          CONFIG_PACKAGE_honk=y
-          CONFIG_PACKAGE_luci-app-honk=y
-          CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y
-
-          # GeoIP / GeoSite 数据
-          CONFIG_PACKAGE_v2ray-geoip=y
-          CONFIG_PACKAGE_v2ray-geosite=y
-
-          # 内核 BTF 支持（honk 运行时硬性要求）
-          CONFIG_KERNEL_DEBUG_INFO=y
-          CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
           EOF
 
           make defconfig
@@ -122,12 +80,7 @@ jobs:
       - name: Show selected config
         working-directory: openwrt
         run: |
-          echo "=== TARGET ==="
-          grep -E "CONFIG_TARGET_mediatek" .config || true
-          echo "=== PACKAGES ==="
-          grep -E "CONFIG_PACKAGE_(kmod-nfnetlink-queue|kmod-nft-queue|kmod-sched-bpf|kmod-xdp-sockets-diag|luci-theme-argon|luci-app-argon-config|honk|luci-app-honk|luci-i18n-daeuniverse|v2ray-geoip|v2ray-geosite)" .config || true
-          echo "=== KERNEL BTF ==="
-          grep -E "CONFIG_KERNEL_DEBUG_INFO" .config || true
+          grep -E "CONFIG_TARGET_mediatek|CONFIG_KERNEL_DEBUG_INFO|CONFIG_PACKAGE_(kmod-nfnetlink-queue|kmod-nft-queue|kmod-sched-bpf|kmod-xdp-sockets-diag)" .config || true
 
       - name: Download sources
         working-directory: openwrt
